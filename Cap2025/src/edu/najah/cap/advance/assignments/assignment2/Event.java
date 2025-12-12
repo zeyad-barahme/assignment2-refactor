@@ -1,6 +1,6 @@
 package edu.najah.cap.advance.assignments.assignment2;
 
-public class Event {
+public class Event implements Cloneable {
     private String type; // "USER","SYSTEM","SECURITY"
     private String payload;
     private boolean encrypt;
@@ -10,7 +10,17 @@ public class Event {
     private String id;
 
     public Event(String type, String payload) {
-        this.type = type; this.payload = payload;
+        this.type = type;
+        this.payload = payload;
+    }
+
+    @Override
+    public Event clone() {
+        try {
+            return (Event) super.clone();
+        } catch (CloneNotSupportedException ex) {
+            throw new RuntimeException("Clone not supported", ex);
+        }
     }
 
     public String getType() {

@@ -1,56 +1,72 @@
 package edu.najah.cap.advance.assignments.assignment2;
 
-public class EventProcessor {
+import edu.najah.cap.advance.assignments.assignment2.handler.EventHandler;
+import edu.najah.cap.advance.assignments.assignment2.handler.NoOpEventHandler;
+import edu.najah.cap.advance.assignments.assignment2.handler.SecurityEventHandler;
+import edu.najah.cap.advance.assignments.assignment2.handler.SystemEventHandler;
+import edu.najah.cap.advance.assignments.assignment2.handler.UserEventHandler;
+import edu.najah.cap.advance.assignments.assignment2.observer.DashboardObserver;
+import edu.najah.cap.advance.assignments.assignment2.observer.EventPublisher;
+import edu.najah.cap.advance.assignments.assignment2.observer.LoggerObserver;
+import edu.najah.cap.advance.assignments.assignment2.template.AbstractEventProcessor;
+import edu.najah.cap.advance.assignments.assignment2.transform.BasePayloadTransformer;
+import edu.najah.cap.advance.assignments.assignment2.transform.CompressionDecorator;
+import edu.najah.cap.advance.assignments.assignment2.transform.EncryptionDecorator;
+import edu.najah.cap.advance.assignments.assignment2.transform.MetadataDecorator;
+import edu.najah.cap.advance.assignments.assignment2.transform.PayloadTransformer;
+import edu.najah.cap.advance.assignments.assignment2.proxy.ILogger;
 
-    private Database database;
-    private Dashboard dashboard;
-    private Logger logger;
+import java.util.HashMap;
+import java.util.Map;
 
-    public EventProcessor(Database database, Dashboard dashboard, Logger logger) {
-        this.database = database;
-        this.dashboard = dashboard;
-        this.logger = logger;
+public class EventProcessor extends AbstractEventProcessor {
+
+    // Observer (Subject)
+    private final EventPublisher publisher = new EventPublisher();
+
+    // Strategy handlers: type -> handler
+    private final Map<String, EventHandler> handlers = new HashMap<>();
+
+    // Decorator chain
+    private final PayloadTransformer transformer =
+            new MetadataDecorator(
+                    new CompressionDecorator(
+                            new EncryptionDecorator(
+                                    new BasePayloadTransformer()
+                            )
+                    )
+            );
+
+    public EventProcessor(Database database, Dashboard dashboard, ILogger logger)
+    {
+        super(database);
+
+        // subscribe observers
+        publisher.subscribe(new DashboardObserver(dashboard));
+        publisher.subscribe(new LoggerObserver(logger));
+
+        initHandlers();
     }
 
-    // One giant method that processes all types based on event.type
-    public void process(Event e) {
-        // validate the new event!
-        if (e.getPayload() == null || e.getPayload().isEmpty()) {
-            System.out.println("Invalid event");
-            return;
-        }
+    private void initHandlers() {
+        handlers.put("SECURITY", new SecurityEventHandler());
+        handlers.put("USER", new UserEventHandler());
+        handlers.put("SYSTEM", new SystemEventHandler());
+    }
 
-        // notify various subsystems with new event.
-        dashboard.updateMetrics(e);
-        logger.log(e);
+    @Override
+    protected String transform(Event e) {
+        return transformer.transform(e);
+    }
 
-        // transform (lots of if/else)
-        String data = e.getPayload();
-        if (e.isEncrypt()) {
-            // naive encryption
-            data = "ENC(" + data + ")";
-        }
-        if (e.isCompress()) {
-            data = "CMP(" + data + ")";
-        }
-        if (e.isAddMetadata()) {
-            data = "META(" + e.getMetadata() + ")::" + data;
-        }
+    @Override
+    protected void notifyObservers(Event e) {
+        publisher.notifyObservers(e);
+    }
 
-        // persist
-        e.setId(System.currentTimeMillis() + "-" + Math.abs(data.hashCode()));
-        database.save(e.getId(), data);
-
-        // extra behavior depending on type
-        if ("SECURITY".equals(e.getType())) {
-            // duplicate security handling across code
-            System.out.println("[SECURITY] extra analysis for " + e.getId());
-            // directly send to security monitor (hard-coded)
-            System.out.println("[SecurityMonitor] alert for " + e.getId());
-        } else if ("USER".equals(e.getType())) {
-            System.out.println("[USER] user-specific step for " + e.getId());
-        } else if ("SYSTEM".equals(e.getType())) {
-            System.out.println("[SYSTEM] system audit log " + e.getId());
-        }
+    @Override
+    protected void postHandle(Event e) {
+        EventHandler handler = handlers.getOrDefault(e.getType(), new NoOpEventHandler());
+        handler.handle(e);
     }
 }
